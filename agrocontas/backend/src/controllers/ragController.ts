@@ -1,8 +1,9 @@
 import { Request, Response } from "express";
 import { getDb } from "../db/connection";
 import { consultarRag, reindexarRag } from "../services/ragService";
+import { carregarSeedRag } from "../services/ragSeedService";
 import { ApiResponse } from "../types/nfe";
-import { RagQueryResponse, RagReindexResponse } from "../types/rag";
+import { RagQueryResponse, RagReindexResponse, RagSeedResponse } from "../types/rag";
 import { AppError, getErrorMessage } from "../utils/errorHandler";
 import { ServiceError } from "../utils/serviceError";
 
@@ -57,6 +58,20 @@ export class RagController {
       res.status(200).json({
         success: true,
         message: "Índice vetorial sincronizado com sucesso.",
+        data,
+      });
+    } catch (error: unknown) {
+      handleRagError(res, error);
+    }
+  }
+
+  async seed(_req: Request, res: Response<ApiResponse<RagSeedResponse>>): Promise<void> {
+    try {
+      const data = await carregarSeedRag(getDb());
+
+      res.status(200).json({
+        success: true,
+        message: "Base de dados populada com seed_rag.sql com sucesso.",
         data,
       });
     } catch (error: unknown) {

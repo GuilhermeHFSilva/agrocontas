@@ -74,3 +74,13 @@ export interface RagReindexResponse {
   modeloEmbedding: string;
   tempoMs: number;
 }
+
+export interface RagSeedResponse {
+  pessoas: number;
+  categorias: number;
+  contas: number;
+  parcelas: number;
+  movimentos: number;
+  totalRegistros: number;
+  tempoMs: number;
+}

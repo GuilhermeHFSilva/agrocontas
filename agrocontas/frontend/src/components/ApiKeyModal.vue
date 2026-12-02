@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { onMounted, onUnmounted, ref, watch } from "vue";
 import {
   ClickSpark,
   DecryptedText,
@@ -8,6 +8,7 @@ import {
   SpotlightCard,
 } from "./bits";
 import { getSettings, saveSettings, testConfig, getServerConfig } from "../services/api";
+import { carregarSeedRag, reindexarRag } from "../services/rag";
 
 const props = defineProps<{
   isOpen: boolean;
@@ -22,6 +23,10 @@ const apiKeyInput = ref("");
 const showKey = ref(false);
 const testing = ref(false);
 const saving = ref(false);
+const seeding = ref(false);
+const syncingEmbeddings = ref(false);
+const cooldownSeconds = ref(0);
+let cooldownTimer: ReturnType<typeof setInterval> | null = null;
 
 const statusMessage = ref("");
 const statusType = ref<"success" | "danger" | "warning">("success");
@@ -114,6 +119,69 @@ async function handleTestConnection() {
     statusMessage.value = err?.message || "Falha ao validar a conexão com a API do Google Gemini.";
   } finally {
     testing.value = false;
+  }
+}
+
+function startCooldown(seconds = 60) {
+  if (cooldownTimer) {
+    clearInterval(cooldownTimer);
+  }
+  cooldownSeconds.value = seconds;
+  cooldownTimer = setInterval(() => {
+    if (cooldownSeconds.value <= 1) {
+      cooldownSeconds.value = 0;
+      if (cooldownTimer) {
+        clearInterval(cooldownTimer);
+        cooldownTimer = null;
+      }
+    } else {
+      cooldownSeconds.value -= 1;
+    }
+  }, 1000);
+}
+
+onUnmounted(() => {
+  if (cooldownTimer) {
+    clearInterval(cooldownTimer);
+    cooldownTimer = null;
+  }
+});
+
+async function handleLoadSeed() {
+  seeding.value = true;
+  statusMessage.value = "";
+
+  try {
+    const res = await carregarSeedRag();
+    statusType.value = "success";
+    statusMessage.value = `Seed carregado com sucesso (${res.tempoMs} ms): ${res.contas} contas, ${res.parcelas} parcelas, ${res.movimentos} quitações (${res.totalRegistros} registros no total). Agora sincronize os embeddings em lotes de até 40 documentos.`;
+  } catch (err: any) {
+    statusType.value = "danger";
+    statusMessage.value = err?.message || "Erro ao carregar o arquivo seed_rag.sql no banco de dados.";
+  } finally {
+    seeding.value = false;
+  }
+}
+
+async function handleSyncEmbeddingsBatch() {
+  if (cooldownSeconds.value > 0) return;
+  syncingEmbeddings.value = true;
+  statusMessage.value = "";
+
+  try {
+    const res = await reindexarRag();
+    statusType.value = "success";
+    if (res.pendentes > 0) {
+      startCooldown(60);
+      statusMessage.value = `Lote sincronizado (${res.modeloEmbedding}): ${res.novosOuAtualizados} vetorizado(s), ${res.totalDocumentos} na base. Restam ${res.pendentes} pendente(s) — aguarde 1 minuto para o próximo lote.`;
+    } else {
+      statusMessage.value = `Todos os ${res.totalDocumentos} documento(s) da base estão vetorizados (${res.modeloEmbedding})!`;
+    }
+  } catch (err: any) {
+    statusType.value = "danger";
+    statusMessage.value = err?.message || "Erro ao sincronizar embeddings.";
+  } finally {
+    syncingEmbeddings.value = false;
   }
 }
 
@@ -242,6 +310,40 @@ function handleClose() {
               >
                 https://aistudio.google.com/
               </a>
+            </div>
+          </div>
+
+          <div class="pt-4 border-t-2 border-outline/40">
+            <div class="font-headline font-bold text-xs uppercase tracking-wider text-on-surface mb-1.5">
+              Base de Dados de Demonstração (RAG)
+            </div>
+            <p class="text-[11px] font-mono text-on-surface-variant mb-3">
+              Carrega o <code>seed_rag.sql</code> no banco e permite vetorizar em lotes de até 40 documentos/minuto para evitar erro 429 no plano gratuito.
+            </p>
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="bg-surface-variant border-2 border-outline text-on-surface px-3.5 py-2 text-xs font-headline font-bold uppercase shadow-[2px_2px_0px_#1a1a1a] hover:bg-outline hover:text-surface transition-all duration-150 flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                :disabled="seeding || syncingEmbeddings"
+                @click="handleLoadSeed"
+              >
+                <span v-if="seeding" class="brutal-spinner mr-1"></span>
+                <span v-else class="material-symbols-outlined text-sm">database</span>
+                <span>{{ seeding ? "Carregando Seed..." : "Carregar seed_rag.sql" }}</span>
+              </button>
+
+              <button
+                type="button"
+                class="bg-surface-variant border-2 border-outline text-on-surface px-3.5 py-2 text-xs font-headline font-bold uppercase shadow-[2px_2px_0px_#1a1a1a] hover:bg-outline hover:text-surface transition-all duration-150 flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                :disabled="syncingEmbeddings || seeding || cooldownSeconds > 0 || !isReady"
+                @click="handleSyncEmbeddingsBatch"
+              >
+                <span v-if="syncingEmbeddings" class="brutal-spinner mr-1"></span>
+                <span v-else class="material-symbols-outlined text-sm">neurology</span>
+                <span v-if="syncingEmbeddings">Sincronizando...</span>
+                <span v-else-if="cooldownSeconds > 0">Aguarde {{ cooldownSeconds }}s</span>
+                <span v-else>Sincronizar Embeddings (40/lote)</span>
+              </button>
             </div>
           </div>
         </div>
