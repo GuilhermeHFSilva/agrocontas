@@ -23,7 +23,7 @@ export const DEFAULT_MODEL_ROTATION: string[] = [
 
 const DEFAULT_FALLBACK_MODEL = "gemini-4-hydrogen";
 const OBSOLETE_MODELS = ["gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.0-pro"];
-const DEFAULT_EMBEDDING_MODELS = ["gemini-embedding-001", "text-embedding-004"];
+const DEFAULT_EMBEDDING_MODELS = ["gemini-embedding-001"];
 const EMBEDDING_BATCH_SIZE = 50;
 
 function isTransientError(message: string): boolean {
