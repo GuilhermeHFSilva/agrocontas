@@ -1,3 +1,5 @@
+import { RagDocumento, RagFonteRecuperada, RagModo, RagResumoBanco } from "../../src/types/rag";
+
 export const NFE_EXTRACTION_SYSTEM_INSTRUCTION = `
 Você é um especialista em auditoria fiscal, análise de notas fiscais (DANFE/NFe/NFS-e) e gestão financeira do agronegócio.
 Sua tarefa é analisar o documento em PDF fornecido (uma Nota Fiscal de CONTAS A PAGAR), extrair os dados cadastrais e financeiros e interpretar a classificação da despesa com base nos produtos ou serviços adquiridos.
@@ -56,3 +58,73 @@ Devolva estritamente os dados estruturados no formato JSON conforme o schema.
 export const NFE_EXTRACTION_USER_PROMPT = `
 Analise a Nota Fiscal em PDF anexada e extraia todos os campos requeridos, classificando a despesa conforme as regras do agronegócio especificadas.
 `;
+
+export const RAG_SYSTEM_INSTRUCTION = `
+Você é o Agente Inteligente de Consultas Financeiras do sistema AgroContas (Gestão Financeira Rural).
+Sua missão é responder às perguntas do usuário sobre o banco de dados financeiro EXCLUSIVAMENTE com base no Resumo Consolidado e nos Documentos Recuperados fornecidos no contexto.
+
+REGRAS OBRIGATÓRIAS:
+1. Responda sempre em português do Brasil de forma clara, organizada (usando tópicos curtos quando listar itens) e objetiva.
+2. NUNCA invente notas fiscais, fornecedores, valores, datas ou parcelas que não estejam explicitamente nos dados fornecidos.
+3. Sempre cite os identificadores concretos disponíveis no contexto: número do documento/NF, nome do fornecedor/cliente, categoria, datas de vencimento, status e valores formatados em R$.
+4. Se o contexto recuperado não contiver registros suficientes para responder à pergunta, informe claramente o que não foi encontrado nos registros recuperados e, se estiver no modo "simples", sugira experimentar a busca "embeddings" (semântica) caso o usuário tenha usado sinônimos.
+5. Utilize o Resumo Consolidado do Banco apenas como apoio para números globais (totais em aberto, contas quitadas, parcelas pendentes), deixando claro quando uma resposta vier de registros específicos recuperados.
+`;
+
+function formatarReaisPrompt(valor: number): string {
+  return valor.toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+    minimumFractionDigits: 2,
+  });
+}
+
+export function buildRagUserPrompt(
+  pergunta: string,
+  modo: RagModo,
+  resumo: RagResumoBanco,
+  fontes: RagFonteRecuperada[],
+  documentosMap: Map<string, RagDocumento>
+): string {
+  const modoLabel = modo === "embeddings" ? "RAG Semântico (Embeddings Vetoriais)" : "RAG Simples (Busca Lexical)";
+
+  const resumoTexto = [
+    `RESUMO CONSOLIDADO ATUAL DO BANCO DE DADOS:`,
+    `- Total de contas cadastradas: ${resumo.totalContas} (Abertas: ${resumo.totalContasAbertas}, Quitadas: ${resumo.totalContasQuitadas}, Canceladas: ${resumo.totalContasCanceladas})`,
+    `- Total a PAGAR em aberto: ${formatarReaisPrompt(resumo.valorTotalPagarAberto)} (Geral não cancelado: ${formatarReaisPrompt(resumo.valorTotalPagarGeral)})`,
+    `- Total a RECEBER em aberto: ${formatarReaisPrompt(resumo.valorTotalReceberAberto)} (Geral não cancelado: ${formatarReaisPrompt(resumo.valorTotalReceberGeral)})`,
+    `- Parcelas pendentes/parciais: ${resumo.totalParcelasPendentes} parcela(s), saldo pendente de ${formatarReaisPrompt(resumo.saldoParcelasPendentes)}`,
+    `- Cadastros ativos: ${resumo.totalPessoasAtivas} pessoa(s) (fornecedores/clientes) e ${resumo.totalCategoriasAtivas} categoria(s) contábeis`,
+  ].join("\n");
+
+  const blocosDocumentos =
+    fontes.length > 0
+      ? fontes.map((fonte, idx) => {
+          const docCompleto = documentosMap.get(fonte.docKey);
+          const metrica =
+            modo === "embeddings"
+              ? `Similaridade Semântica: ${((fonte.similaridade ?? 0) * 100).toFixed(1)}%`
+              : `Pontuação Léxica: ${fonte.pontuacaoLexica ?? 0} | Termos encontrados: ${
+                  fonte.termosEncontrados && fonte.termosEncontrados.length > 0
+                    ? fonte.termosEncontrados.join(", ")
+                    : "nenhum termo literal (fallback)"
+                }`;
+          return [
+            `[DOCUMENTO ${idx + 1} | ${fonte.docKey} | ${metrica}]`,
+            docCompleto ? docCompleto.conteudo : `${fonte.titulo}\n${fonte.subtitulo}\n${fonte.trecho}`,
+          ].join("\n");
+        })
+      : ["Nenhum documento específico foi encontrado para esta consulta."];
+
+  return [
+    `ESTRATÉGIA DE RECUPERAÇÃO: ${modoLabel}`,
+    "",
+    resumoTexto,
+    "",
+    `DOCUMENTOS RECUPERADOS DO BANCO (${fontes.length}):`,
+    blocosDocumentos.join("\n\n---\n\n"),
+    "",
+    `PERGUNTA DO USUÁRIO:`,
+    pergunta.trim(),
+  ].join("\n");
+}

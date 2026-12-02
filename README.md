@@ -26,6 +26,7 @@ Sistema administrativo-financeiro para produtores rurais familiares e gestores d
 - **Conferência no banco**: após a extração, o sistema verifica se Fornecedor, Faturado e Despesa já existem e permite lançar o registro com um clique.
 - **Cadastros no padrão "Manter"**: listagem com filtros, DataGrid e ações *Consultar*, *Incluir Novo*, *Alterar* e *Desativar/Reativar*. Cadastros nunca são excluídos, apenas inativados.
 - **Contas com parcelamento**: título mestre de contas a pagar/receber com desdobramento em parcelas e controle de saldo.
+- **Consulta Inteligente com RAG (Simples e Embeddings)**: tela para perguntas em linguagem natural sobre o banco de dados, com alternância entre recuperação léxica (**RAG Simples**) e busca semântica vetorial via Gemini Embeddings (**RAG Embeddings**), gerando resposta elaborada com o LLM.
 - **Login com sessão**: acesso protegido por usuário e senha (tabela `usuario`), com cookie de sessão assinado (HMAC) válido por 7 dias.
 - **Chave de API própria**: o usuário pode informar a sua chave do Google AI Studio por um pop-up, sem depender da chave do servidor.
 - **Última atualização no GitHub**: o cabeçalho da tela principal exibe a data e o hash do último commit da branch `main`, consultados na API pública do GitHub.
@@ -170,7 +171,7 @@ npm run db:migrate:local     # aplica as migrações no D1 local
 npm run db:migrate:remote    # aplica as migrações no D1 da Cloudflare
 ```
 
-Migrações em `agrocontas/frontend/migrations/`: `0001_init.sql` (tabelas do DER), `0002_usuarios.sql` (usuários de login, com contas de teste) e `0003_unique_documento.sql` (impede lançar duas vezes o mesmo documento do mesmo fornecedor). Antes da `0003`, cancele eventuais contas duplicadas já existentes, ou a migração falha.
+Migrações em `agrocontas/frontend/migrations/`: `0001_init.sql` (tabelas do DER), `0002_usuarios.sql` (usuários de login, com contas de teste), `0003_unique_documento.sql` (impede lançar duas vezes o mesmo documento do mesmo fornecedor) e `0004_rag_embeddings.sql` (cache vetorial `rag_embeddings` para busca semântica). Antes da `0003`, cancele eventuais contas duplicadas já existentes, ou a migração falha.
 
 > As senhas da tabela `usuario` estão em texto puro e o seed traz usuários de teste (`admin`, `produtor`). Troque-os antes de usar em produção.
 
@@ -188,6 +189,7 @@ Todas as rotas ficam sob `/api` e respondem `{ success, data?, error? }`. Exceto
 | Contas | `GET /api/contas`, `POST /api/contas`, `GET /api/contas/:id`, `PUT /api/contas/:id`, `PATCH /api/contas/:id/status`, `POST /api/contas/verificar`, `POST /api/contas/lancar` |
 | Pessoas | `GET /api/pessoas`, `POST /api/pessoas`, `GET /api/pessoas/:id`, `PUT /api/pessoas/:id`, `PATCH /api/pessoas/:id/status` |
 | Classificações | `GET /api/classificacoes`, `POST /api/classificacoes`, `GET /api/classificacoes/:id`, `PUT /api/classificacoes/:id`, `PATCH /api/classificacoes/:id/status` |
+| Consulta RAG | `POST /api/rag/query` (modo `simples` ou `embeddings`), `POST /api/rag/reindex` |
 | Autenticação | `POST /api/login`, `DELETE /api/login` (sair), `GET /api/sessao` |
 | Saúde | `GET /api/health` (público) |
 

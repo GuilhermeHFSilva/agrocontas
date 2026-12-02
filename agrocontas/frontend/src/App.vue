@@ -7,6 +7,7 @@ import JsonViewer from "./components/JsonViewer.vue";
 import UltimaAtualizacaoGithub from "./components/UltimaAtualizacaoGithub.vue";
 import VerificacaoBanco from "./components/VerificacaoBanco.vue";
 import ClassificacoesView from "./views/ClassificacoesView.vue";
+import ConsultaRagView from "./views/ConsultaRagView.vue";
 import ContasView from "./views/ContasView.vue";
 import PessoasView from "./views/PessoasView.vue";
 import {
@@ -23,13 +24,14 @@ import { LancamentoNfe, VerificacaoNfe } from "./types/conta";
 
 defineEmits<{ sair: [] }>();
 
-type AppView = "extracao" | "contas" | "pessoas" | "classificacoes";
+type AppView = "extracao" | "contas" | "pessoas" | "classificacoes" | "rag";
 
 const NAV_ITEMS: { id: AppView; label: string; icon: string }[] = [
   { id: "extracao", label: "Extração de NF-e", icon: "upload_file" },
   { id: "contas", label: "Contas", icon: "receipt_long" },
   { id: "pessoas", label: "Pessoas", icon: "groups" },
   { id: "classificacoes", label: "Classificação", icon: "category" },
+  { id: "rag", label: "Consulta IA (RAG)", icon: "manage_search" },
 ];
 
 function viewFromHash(): AppView {
@@ -234,6 +236,7 @@ async function handleLancar() {
         <ContasView v-if="currentView === 'contas'" />
         <PessoasView v-else-if="currentView === 'pessoas'" />
         <ClassificacoesView v-else-if="currentView === 'classificacoes'" />
+        <ConsultaRagView v-else-if="currentView === 'rag'" />
 
         <div v-show="currentView === 'extracao'">
         

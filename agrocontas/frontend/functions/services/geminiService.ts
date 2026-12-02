@@ -1,13 +1,26 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { EmbedContentRequest, GoogleGenerativeAI, TaskType } from "@google/generative-ai";
 import { nfeResponseSchema } from "../schemas/nfeSchema";
 import {
   NFE_EXTRACTION_SYSTEM_INSTRUCTION,
   NFE_EXTRACTION_USER_PROMPT,
+  RAG_SYSTEM_INSTRUCTION,
 } from "./promptTemplate";
 import { NfeExtracao } from "../../src/types/nfe";
 import { arrayBufferToBase64 } from "../utils/binaryConverter";
 
-const DEFAULT_MODEL = "gemini-3.6-flash";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_MODEL_ROTATION = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-2.5-flash-lite",
+];
+const OBSOLETE_MODELS = ["gemini-1.5-flash", "gemini-1.5-pro", "gemini-3.6-flash", "gemini-1.0-pro"];
+const DEFAULT_EMBEDDING_MODELS = ["gemini-embedding-001", "text-embedding-004"];
+const EMBEDDING_BATCH_SIZE = 50;
+
+function isTransientError(message: string): boolean {
+  return /\b(429|500|502|503|504|quota|rate|temporarily|overloaded)\b/i.test(message);
+}
 
 function sanitizeJsonMarkdown(rawResponseText: string): string {
   return rawResponseText
@@ -84,6 +97,144 @@ export class GeminiService {
     }
 
     return parseExtractionResponse(responseText);
+  }
+
+  private resolveRagModels(customModel?: string): string[] {
+    let baseModel = (customModel || DEFAULT_MODEL).trim();
+    if (OBSOLETE_MODELS.includes(baseModel)) {
+      baseModel = DEFAULT_MODEL;
+    }
+    if (!DEFAULT_MODEL_ROTATION.includes(baseModel)) {
+      return [baseModel, ...DEFAULT_MODEL_ROTATION];
+    }
+    const idx = DEFAULT_MODEL_ROTATION.indexOf(baseModel);
+    return [...DEFAULT_MODEL_ROTATION.slice(idx), ...DEFAULT_MODEL_ROTATION.slice(0, idx)];
+  }
+
+  private resolveEmbeddingModels(preferredModel?: string): string[] {
+    if (!preferredModel) return DEFAULT_EMBEDDING_MODELS;
+    const rest = DEFAULT_EMBEDDING_MODELS.filter((m) => m !== preferredModel);
+    return [preferredModel, ...rest];
+  }
+
+  async gerarEmbeddingTexto(
+    texto: string,
+    taskType: TaskType = TaskType.RETRIEVAL_QUERY,
+    apiKey: string,
+    preferredModel?: string
+  ): Promise<{ vetor: number[]; modelUsed: string }> {
+    const client = this.createClient(apiKey);
+    const modelos = this.resolveEmbeddingModels(preferredModel);
+    let ultimoErro = "Falha desconhecida ao gerar embedding.";
+
+    for (const targetModel of modelos) {
+      try {
+        const model = client.getGenerativeModel({ model: targetModel });
+        const result = await model.embedContent({
+          content: { role: "user", parts: [{ text: texto }] },
+          taskType,
+        });
+        const values = result.embedding?.values;
+        if (!values || values.length === 0) {
+          throw new Error("Vetor de embedding retornado vazio.");
+        }
+        return { vetor: values, modelUsed: targetModel };
+      } catch (error: unknown) {
+        ultimoErro = error instanceof Error ? error.message : String(error);
+        if (isTransientError(ultimoErro)) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+      }
+    }
+
+    throw new Error(`Erro ao gerar embedding da consulta: ${ultimoErro}`);
+  }
+
+  async gerarEmbeddingsDocumentos(
+    docs: Array<{ titulo: string; conteudo: string }>,
+    apiKey: string,
+    preferredModel?: string
+  ): Promise<{ vetores: number[][]; modelUsed: string }> {
+    if (docs.length === 0) {
+      return { vetores: [], modelUsed: preferredModel || DEFAULT_EMBEDDING_MODELS[0] };
+    }
+
+    const client = this.createClient(apiKey);
+    const modelos = this.resolveEmbeddingModels(preferredModel);
+    let ultimoErro = "Falha desconhecida ao gerar embeddings em lote.";
+
+    for (const targetModel of modelos) {
+      try {
+        const model = client.getGenerativeModel({ model: targetModel });
+        const vetores: number[][] = [];
+
+        for (let i = 0; i < docs.length; i += EMBEDDING_BATCH_SIZE) {
+          const chunk = docs.slice(i, i + EMBEDDING_BATCH_SIZE);
+          const requests: EmbedContentRequest[] = chunk.map((d) => ({
+            content: { role: "user", parts: [{ text: d.conteudo }] },
+            taskType: TaskType.RETRIEVAL_DOCUMENT,
+            title: d.titulo,
+          }));
+
+          const res = await model.batchEmbedContents({ requests });
+          if (!res.embeddings || res.embeddings.length !== chunk.length) {
+            throw new Error("Quantidade de embeddings retornada difere do lote enviado.");
+          }
+          for (const emb of res.embeddings) {
+            if (!emb.values || emb.values.length === 0) {
+              throw new Error("Embedding vazio retornado no lote.");
+            }
+            vetores.push(emb.values);
+          }
+        }
+
+        return { vetores, modelUsed: targetModel };
+      } catch (error: unknown) {
+        ultimoErro = error instanceof Error ? error.message : String(error);
+        if (isTransientError(ultimoErro)) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+      }
+    }
+
+    throw new Error(`Erro ao vetorizar documentos do banco: ${ultimoErro}`);
+  }
+
+  async gerarRespostaRag(
+    userPrompt: string,
+    apiKey: string,
+    modelName?: string
+  ): Promise<{ resposta: string; modelUsed: string }> {
+    const client = this.createClient(apiKey);
+    const modelos = this.resolveRagModels(modelName);
+    let ultimoErro = "Falha desconhecida ao gerar resposta.";
+
+    for (const targetModel of modelos) {
+      try {
+        const model = client.getGenerativeModel({
+          model: targetModel,
+          systemInstruction: RAG_SYSTEM_INSTRUCTION,
+          generationConfig: {
+            temperature: 0.2,
+          },
+        });
+
+        const result = await model.generateContent(userPrompt);
+        const text = result.response.text();
+        if (!text || text.trim().length === 0) {
+          throw new Error("A API do Gemini retornou uma resposta vazia.");
+        }
+
+        return { resposta: text.trim(), modelUsed: targetModel };
+      } catch (error: unknown) {
+        ultimoErro = error instanceof Error ? error.message : String(error);
+        if (isTransientError(ultimoErro)) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+      }
+    }
+
+    throw new Error(`Não foi possível gerar a resposta com o LLM: ${ultimoErro}`);
   }
 }
 

@@ -6,6 +6,7 @@ import { nfeRoutes } from "./routes/nfeRoutes";
 import { contaRoutes } from "./routes/contaRoutes";
 import { pessoaRoutes } from "./routes/pessoaRoutes";
 import { classificacaoRoutes } from "./routes/classificacaoRoutes";
+import { ragRoutes } from "./routes/ragRoutes";
 
 const app = express();
 
@@ -34,6 +35,7 @@ app.use("/api/nfe", nfeRoutes);
 app.use("/api/contas", contaRoutes);
 app.use("/api/pessoas", pessoaRoutes);
 app.use("/api/classificacoes", classificacaoRoutes);
+app.use("/api/rag", ragRoutes);
 
 app.post("/api/login", async (req: Request, res: Response) => {
   try {
