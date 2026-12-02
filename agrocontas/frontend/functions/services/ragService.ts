@@ -97,6 +97,7 @@ export async function reindexarRag(db: Db, apiKey: string): Promise<RagReindexRe
     totalDocumentos: documentos.length,
     novosOuAtualizados: resultado.novosOuAtualizados,
     removidos: resultado.removidos,
+    pendentes: resultado.pendentes,
     modeloEmbedding: resultado.modeloEmbedding,
     tempoMs: Date.now() - inicio,
   };

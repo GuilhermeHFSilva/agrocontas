@@ -70,6 +70,7 @@ export interface RagReindexResponse {
   totalDocumentos: number;
   novosOuAtualizados: number;
   removidos: number;
+  pendentes: number;
   modeloEmbedding: string;
   tempoMs: number;
 }

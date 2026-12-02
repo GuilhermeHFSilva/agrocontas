@@ -120,9 +120,13 @@ async function sincronizarIndice() {
 
   try {
     const res = await reindexarRag();
+    const avisoPendentes =
+      res.pendentes > 0
+        ? ` Ainda restam ${res.pendentes} documento(s) pendente(s) — aguarde 1 minuto e clique em "Sincronizar Embeddings" novamente para continuar.`
+        : "";
     feedback.value = {
       type: "success",
-      message: `Índice vetorial sincronizado (${res.modeloEmbedding}): ${res.totalDocumentos} documento(s) na base, ${res.novosOuAtualizados} atualizado(s) e ${res.removidos} removido(s) em ${res.tempoMs} ms.`,
+      message: `Índice vetorial sincronizado (${res.modeloEmbedding}): ${res.totalDocumentos} documento(s) na base, ${res.novosOuAtualizados} atualizado(s) e ${res.removidos} removido(s) em ${res.tempoMs} ms.${avisoPendentes}`,
     };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Erro ao sincronizar embeddings.";

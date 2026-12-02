@@ -79,6 +79,8 @@ async function executarEmLotes(db: Db, statements: SqlStatement[], tamanhoLote =
   }
 }
 
+const MAX_DOCS_PER_SYNC = 40;
+
 export async function sincronizarEmbeddings(
   db: Db,
   documentos: RagDocumento[],
@@ -89,6 +91,7 @@ export async function sincronizarEmbeddings(
   vetoresPorChave: Map<string, number[]>;
   novosOuAtualizados: number;
   removidos: number;
+  pendentes: number;
   modeloEmbedding: string;
 }> {
   await ensureRagEmbeddingsTable(db);
@@ -142,10 +145,12 @@ export async function sincronizarEmbeddings(
 
   let modeloEmbedding = preferredModel || Array.from(modelosEmCache)[0] || "gemini-embedding-001";
   let novosOuAtualizados = 0;
+  const loteParaVetorizar = paraVetorizar.slice(0, MAX_DOCS_PER_SYNC);
+  const pendentes = Math.max(0, paraVetorizar.length - loteParaVetorizar.length);
 
-  if (paraVetorizar.length > 0) {
+  if (loteParaVetorizar.length > 0) {
     const resultadoLote = await geminiService.gerarEmbeddingsDocumentos(
-      paraVetorizar.map((item) => ({
+      loteParaVetorizar.map((item) => ({
         titulo: item.doc.titulo,
         conteudo: item.doc.conteudo,
       })),
@@ -161,8 +166,8 @@ export async function sincronizarEmbeddings(
     }
 
     const statements: SqlStatement[] = [];
-    for (let i = 0; i < paraVetorizar.length; i++) {
-      const { doc, hash } = paraVetorizar[i];
+    for (let i = 0; i < loteParaVetorizar.length; i++) {
+      const { doc, hash } = loteParaVetorizar[i];
       const vetor = resultadoLote.vetores[i];
       vetoresEmCache.set(doc.docKey, vetor);
       statements.push({
@@ -183,13 +188,14 @@ export async function sincronizarEmbeddings(
     }
 
     await executarEmLotes(db, statements);
-    novosOuAtualizados = paraVetorizar.length;
+    novosOuAtualizados = loteParaVetorizar.length;
   }
 
   return {
     vetoresPorChave: vetoresEmCache,
     novosOuAtualizados,
     removidos: chavesParaRemover.length,
+    pendentes,
     modeloEmbedding,
   };
 }
