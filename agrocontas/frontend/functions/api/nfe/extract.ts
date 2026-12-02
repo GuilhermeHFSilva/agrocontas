@@ -24,7 +24,7 @@ function resolveModelName(request: Request, env: Env): string {
   if (headerModel && headerModel.trim().length > 0) {
     return headerModel.trim();
   }
-  return env.GEMINI_MODEL || "gemini-3.6-flash";
+  return env.GEMINI_MODEL || "gemini-4-hydrogen";
 }
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {

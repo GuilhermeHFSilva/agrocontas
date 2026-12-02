@@ -61,7 +61,7 @@ const verificacao = ref<VerificacaoNfe | null>(null);
 const lancamento = ref<LancamentoNfe | null>(null);
 const saving = ref(false);
 const hasApiKey = ref(true);
-const activeModel = ref("gemini-3.5-flash-lite");
+const activeModel = ref("gemini-4-hydrogen");
 
 onMounted(async () => {
   window.addEventListener("hashchange", syncViewFromHash);
@@ -83,7 +83,7 @@ async function checkKeyAvailability() {
     hasApiKey.value = false;
   }
   const settings = getSettings();
-  if (settings.geminiModel && settings.geminiModel !== "gemini-3.5-flash-lite") {
+  if (settings.geminiModel && settings.geminiModel !== "gemini-4-hydrogen") {
     activeModel.value = settings.geminiModel;
   }
   if (settings.geminiApiKey) {

@@ -24,7 +24,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const headerModel = request.headers.get("x-gemini-model");
 
     const effectiveApiKey = headerKey || body.apiKey || env.GEMINI_API_KEY || "";
-    const effectiveModel = headerModel || body.model || env.GEMINI_MODEL || "gemini-3.6-flash";
+    const effectiveModel = headerModel || body.model || env.GEMINI_MODEL || "gemini-4-hydrogen";
 
     if (!effectiveApiKey) {
       return jsonError("Chave da API do Gemini não fornecida.", 400);

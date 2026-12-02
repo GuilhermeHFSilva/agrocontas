@@ -2,7 +2,7 @@ import { ApiResponse, AppSettings, NfeExtracao } from "../types/nfe";
 import { LancamentoNfe, VerificacaoNfe } from "../types/conta";
 
 const STORAGE_KEY = "agrocontas_settings";
-const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_MODEL = "gemini-4-hydrogen";
 
 function getFallbackApiUrl(): string {
   return import.meta.env.VITE_API_URL || "";
@@ -14,7 +14,7 @@ function buildEndpoint(baseUrl: string, endpointPath: string): string {
   return `${normalizedBase}${normalizedPath}`;
 }
 
-const OBSOLETE_MODELS = ["gemini-1.5-flash", "gemini-1.5-pro", "gemini-3.6-flash", "gemini-1.0-pro"];
+const OBSOLETE_MODELS = ["gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.0-pro"];
 
 function sanitizeModelName(model?: string): string {
   if (!model || typeof model !== "string") return DEFAULT_MODEL;
