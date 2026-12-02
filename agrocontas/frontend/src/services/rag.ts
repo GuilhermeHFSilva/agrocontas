@@ -42,26 +42,6 @@ export async function consultarRag(payload: RagQueryRequest): Promise<RagQueryRe
   return data.data;
 }
 
-export async function carregarSeedRag(): Promise<RagSeedResponse> {
-  const response = await fetch(buildEndpoint("/api/rag/seed"), {
-    method: "POST",
-    headers: buildHeaders(),
-  });
-
-  let data: ApiResponse<RagSeedResponse>;
-  try {
-    data = await response.json();
-  } catch {
-    throw new Error("Resposta inválida do servidor ao carregar o seed no banco de dados.");
-  }
-
-  if (!response.ok || !data.success || !data.data) {
-    throw new Error(data.error || "Falha ao carregar o seed_rag.sql no banco de dados.");
-  }
-
-  return data.data;
-}
-
 export async function reindexarRag(): Promise<RagReindexResponse> {
   const response = await fetch(buildEndpoint("/api/rag/reindex"), {
     method: "POST",
