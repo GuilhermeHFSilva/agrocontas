@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onUnmounted, ref } from "vue";
 import { BlurText, ClickSpark, DecryptedText, FadeContent } from "../components/bits";
 import FeedbackBanner from "../components/manter/FeedbackBanner.vue";
 import { consultarRag, reindexarRag } from "../services/rag";
@@ -35,9 +35,40 @@ const pergunta = ref("");
 const topK = ref(8);
 const loading = ref(false);
 const reindexing = ref(false);
+const cooldownSeconds = ref(0);
+let cooldownTimer: ReturnType<typeof setInterval> | null = null;
 const feedback = ref<{ type: "success" | "error"; message: string } | null>(null);
 const resultadoAtual = ref<RagQueryResponse | null>(null);
 const historico = ref<RagQueryResponse[]>([]);
+
+function isRateLimitMessage(msg: string): boolean {
+  return /\b(429|quota|rate|limite temporário)\b/i.test(msg);
+}
+
+function startCooldown(seconds = 60) {
+  if (cooldownTimer) {
+    clearInterval(cooldownTimer);
+  }
+  cooldownSeconds.value = seconds;
+  cooldownTimer = setInterval(() => {
+    if (cooldownSeconds.value <= 1) {
+      cooldownSeconds.value = 0;
+      if (cooldownTimer) {
+        clearInterval(cooldownTimer);
+        cooldownTimer = null;
+      }
+    } else {
+      cooldownSeconds.value -= 1;
+    }
+  }, 1000);
+}
+
+onUnmounted(() => {
+  if (cooldownTimer) {
+    clearInterval(cooldownTimer);
+    cooldownTimer = null;
+  }
+});
 
 function splitNegrito(texto: string): TextoSegmento[] {
   const partes = texto.split(/(\*\*[^*]+\*\*)/g);
@@ -106,8 +137,20 @@ async function executarConsulta() {
     });
     resultadoAtual.value = res;
     historico.value = [res, ...historico.value].slice(0, 6);
+    if (res.documentosPendentes && res.documentosPendentes > 0) {
+      if (res.documentosReindexados && res.documentosReindexados > 0) {
+        startCooldown(60);
+      }
+      feedback.value = {
+        type: "success",
+        message: `Consulta concluída, mas ainda restam ${res.documentosPendentes} documento(s) pendente(s) no índice vetorial. Clique em "Sincronizar Embeddings" após o intervalo para cobrir 100% da base.`,
+      };
+    }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Erro ao processar consulta com RAG.";
+    if (isRateLimitMessage(msg)) {
+      startCooldown(60);
+    }
     feedback.value = { type: "error", message: msg };
   } finally {
     loading.value = false;
@@ -115,21 +158,28 @@ async function executarConsulta() {
 }
 
 async function sincronizarIndice() {
+  if (cooldownSeconds.value > 0) return;
   reindexing.value = true;
   feedback.value = null;
 
   try {
     const res = await reindexarRag();
+    if (res.pendentes > 0) {
+      startCooldown(60);
+    }
     const avisoPendentes =
       res.pendentes > 0
         ? ` Ainda restam ${res.pendentes} documento(s) pendente(s) — aguarde 1 minuto e clique em "Sincronizar Embeddings" novamente para continuar.`
-        : "";
+        : " Base 100% indexada!";
     feedback.value = {
       type: "success",
       message: `Índice vetorial sincronizado (${res.modeloEmbedding}): ${res.totalDocumentos} documento(s) na base, ${res.novosOuAtualizados} atualizado(s) e ${res.removidos} removido(s) em ${res.tempoMs} ms.${avisoPendentes}`,
     };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Erro ao sincronizar embeddings.";
+    if (isRateLimitMessage(msg)) {
+      startCooldown(60);
+    }
     feedback.value = { type: "error", message: msg };
   } finally {
     reindexing.value = false;
@@ -173,11 +223,13 @@ function entidadeBadgeClass(entidade: RagEntidade): string {
           v-if="modo === 'embeddings'"
           type="button"
           class="px-3.5 py-2 text-xs font-headline font-bold uppercase border-2 border-outline bg-surface hover:bg-surface-variant text-on-surface shadow-[2px_2px_0px_#1a1a1a] flex items-center gap-1.5 cursor-pointer self-start sm:self-auto disabled:opacity-60"
-          :disabled="reindexing || loading"
+          :disabled="reindexing || loading || cooldownSeconds > 0"
           @click="sincronizarIndice"
         >
           <span class="material-symbols-outlined text-sm">{{ reindexing ? "sync" : "database" }}</span>
-          <span>{{ reindexing ? "Sincronizando..." : "Sincronizar Embeddings" }}</span>
+          <span v-if="reindexing">Sincronizando...</span>
+          <span v-else-if="cooldownSeconds > 0">Aguarde {{ cooldownSeconds }}s</span>
+          <span v-else>Sincronizar Embeddings</span>
         </button>
       </div>
     </FadeContent>
@@ -366,6 +418,12 @@ function entidadeBadgeClass(entidade: RagEntidade): string {
           <div class="flex items-center gap-3 text-[11px] font-mono text-on-surface-variant">
             <span v-if="resultadoAtual.documentosReindexados !== undefined">
               Vetores atualizados: <strong>{{ resultadoAtual.documentosReindexados }}</strong>
+            </span>
+            <span
+              v-if="resultadoAtual.documentosPendentes && resultadoAtual.documentosPendentes > 0"
+              class="px-2 py-0.5 border border-secondary bg-secondary-container font-bold text-on-surface"
+            >
+              Pendentes: {{ resultadoAtual.documentosPendentes }}
             </span>
             <span>
               Base: <strong>{{ resultadoAtual.totalDocumentosBase }}</strong> docs

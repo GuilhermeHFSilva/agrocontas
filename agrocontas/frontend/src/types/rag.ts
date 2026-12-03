@@ -61,6 +61,7 @@ export interface RagQueryResponse {
   resumoBanco: RagResumoBanco;
   totalDocumentosBase: number;
   documentosReindexados?: number;
+  documentosPendentes?: number;
   modeloGeracao: string;
   modeloEmbedding?: string;
   tempoMs: number;

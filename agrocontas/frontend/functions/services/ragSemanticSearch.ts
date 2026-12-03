@@ -1,8 +1,11 @@
 import { TaskType } from "@google/generative-ai";
 import { Db, SqlStatement } from "../db/types";
 import { RagDocumento, RagFonteRecuperada } from "../../src/types/rag";
-import { geminiService } from "./geminiService";
+import { EMBEDDING_OUTPUT_DIMENSIONALITY, geminiService } from "./geminiService";
 import { criarTrecho } from "./ragSimpleSearch";
+
+const OBSOLETE_EMBEDDING_MODELS = new Set(["text-embedding-004", "embedding-001"]);
+const DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001";
 
 interface EmbeddingRow {
   doc_key: string;
@@ -55,6 +58,20 @@ function parseVetorSeguro(vetorJson: string): number[] | null {
   } catch {
     return null;
   }
+}
+
+export function normalizeAndCompactVector(
+  vetor: number[],
+  targetDim = EMBEDDING_OUTPUT_DIMENSIONALITY
+): number[] {
+  const sliced = vetor.length > targetDim ? vetor.slice(0, targetDim) : vetor;
+  let normSq = 0;
+  for (let i = 0; i < sliced.length; i++) {
+    normSq += sliced[i] * sliced[i];
+  }
+  const norm = Math.sqrt(normSq);
+  if (norm === 0) return sliced;
+  return sliced.map((v) => Math.round((v / norm) * 1e6) / 1e6);
 }
 
 export function cosineSimilarity(a: number[], b: number[]): number {
@@ -129,21 +146,42 @@ export async function sincronizarEmbeddings(
   const modelosEmCache = new Set<string>();
   const vetoresEmCache = new Map<string, number[]>();
   const paraVetorizar: Array<{ doc: RagDocumento; hash: string }> = [];
+  const compactacoesPendentes: SqlStatement[] = [];
 
   for (const item of hashes) {
     const row = existentePorChave.get(item.doc.docKey);
     const vetorValido = row ? parseVetorSeguro(row.vetor_json) : null;
+    const modeloValido = Boolean(row && !OBSOLETE_EMBEDDING_MODELS.has(row.modelo));
     const modeloCompativel = !preferredModel || row?.modelo === preferredModel;
 
-    if (!forcarReindex && row && row.conteudo_hash === item.hash && vetorValido && modeloCompativel) {
-      vetoresEmCache.set(item.doc.docKey, vetorValido);
-      modelosEmCache.add(row.modelo);
+    if (!forcarReindex && row && modeloValido && row.conteudo_hash === item.hash && vetorValido && modeloCompativel) {
+      if (vetorValido.length === EMBEDDING_OUTPUT_DIMENSIONALITY) {
+        vetoresEmCache.set(item.doc.docKey, vetorValido);
+        modelosEmCache.add(row.modelo);
+      } else if (row.modelo === DEFAULT_EMBEDDING_MODEL && vetorValido.length > EMBEDDING_OUTPUT_DIMENSIONALITY) {
+        // Matryoshka (MRL): truncar 3072 -> 768 + normalizacao L2 sem consumir cota da API
+        const compactado = normalizeAndCompactVector(vetorValido, EMBEDDING_OUTPUT_DIMENSIONALITY);
+        vetoresEmCache.set(item.doc.docKey, compactado);
+        modelosEmCache.add(row.modelo);
+        compactacoesPendentes.push({
+          sql: "UPDATE rag_embeddings SET vetor_json = ?, atualizado_em = CURRENT_TIMESTAMP WHERE doc_key = ?",
+          params: [JSON.stringify(compactado), item.doc.docKey],
+        });
+      } else {
+        paraVetorizar.push(item);
+      }
     } else {
       paraVetorizar.push(item);
     }
   }
 
-  let modeloEmbedding = preferredModel || Array.from(modelosEmCache)[0] || "gemini-embedding-001";
+  if (compactacoesPendentes.length > 0) {
+    await executarEmLotes(db, compactacoesPendentes);
+  }
+
+  const preferredValido =
+    preferredModel && !OBSOLETE_EMBEDDING_MODELS.has(preferredModel) ? preferredModel : undefined;
+  let modeloEmbedding = preferredValido || Array.from(modelosEmCache)[0] || DEFAULT_EMBEDDING_MODEL;
   let novosOuAtualizados = 0;
   const loteParaVetorizar = paraVetorizar.slice(0, MAX_DOCS_PER_SYNC);
   const pendentes = Math.max(0, paraVetorizar.length - loteParaVetorizar.length);
@@ -155,19 +193,19 @@ export async function sincronizarEmbeddings(
         conteudo: item.doc.conteudo,
       })),
       apiKey,
-      preferredModel || (modelosEmCache.size === 1 ? Array.from(modelosEmCache)[0] : undefined)
+      preferredValido || (modelosEmCache.size === 1 ? Array.from(modelosEmCache)[0] : undefined)
     );
 
     modeloEmbedding = resultadoLote.modelUsed;
 
-    if (modelosEmCache.size > 0 && (!modelosEmCache.has(modeloEmbedding) || modelosEmCache.size > 1)) {
+    if (!forcarReindex && modelosEmCache.size > 0 && (!modelosEmCache.has(modeloEmbedding) || modelosEmCache.size > 1)) {
       return sincronizarEmbeddings(db, documentos, apiKey, modeloEmbedding, true);
     }
 
     const statements: SqlStatement[] = [];
     for (let i = 0; i < loteParaVetorizar.length; i++) {
       const { doc, hash } = loteParaVetorizar[i];
-      const vetor = resultadoLote.vetores[i];
+      const vetor = normalizeAndCompactVector(resultadoLote.vetores[i], EMBEDDING_OUTPUT_DIMENSIONALITY);
       vetoresEmCache.set(doc.docKey, vetor);
       statements.push({
         sql: `INSERT OR REPLACE INTO rag_embeddings
@@ -208,6 +246,7 @@ export async function buscarRagSemantico(
 ): Promise<{
   fontes: RagFonteRecuperada[];
   documentosReindexados: number;
+  documentosPendentes: number;
   modeloEmbedding: string;
 }> {
   if (documentos.length === 0) {
@@ -215,6 +254,7 @@ export async function buscarRagSemantico(
     return {
       fontes: [],
       documentosReindexados: 0,
+      documentosPendentes: 0,
       modeloEmbedding: queryEmb.modelUsed,
     };
   }
@@ -226,11 +266,12 @@ export async function buscarRagSemantico(
     apiKey,
     sync.modeloEmbedding
   );
+  const vetorConsulta = normalizeAndCompactVector(queryEmb.vetor, EMBEDDING_OUTPUT_DIMENSIONALITY);
 
   const primeiroVetor = sync.vetoresPorChave.values().next().value as number[] | undefined;
   if (
     queryEmb.modelUsed !== sync.modeloEmbedding ||
-    (primeiroVetor && primeiroVetor.length !== queryEmb.vetor.length)
+    (primeiroVetor && primeiroVetor.length !== vetorConsulta.length)
   ) {
     sync = await sincronizarEmbeddings(db, documentos, apiKey, queryEmb.modelUsed, true);
   }
@@ -238,7 +279,7 @@ export async function buscarRagSemantico(
   const ranqueados = documentos
     .map((doc) => {
       const vetorDoc = sync.vetoresPorChave.get(doc.docKey) ?? [];
-      const sim = cosineSimilarity(queryEmb.vetor, vetorDoc);
+      const sim = cosineSimilarity(vetorConsulta, vetorDoc);
       return {
         doc,
         similaridade: Math.round(sim * 10000) / 10000,
@@ -261,6 +302,7 @@ export async function buscarRagSemantico(
   return {
     fontes,
     documentosReindexados: sync.novosOuAtualizados,
+    documentosPendentes: sync.pendentes,
     modeloEmbedding: queryEmb.modelUsed,
   };
 }

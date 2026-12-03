@@ -7,6 +7,7 @@ import {
 } from "./promptTemplate";
 import { NfeExtracao } from "../../src/types/nfe";
 import { arrayBufferToBase64 } from "../utils/binaryConverter";
+import { ServiceError } from "../utils/serviceError";
 
 const DEFAULT_MODEL = "gemini-4-hydrogen";
 const DEFAULT_MODEL_ROTATION = [
@@ -20,11 +21,31 @@ const DEFAULT_MODEL_ROTATION = [
   "gemini-2.5-flash",
 ];
 const OBSOLETE_MODELS = ["gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.0-pro"];
+const OBSOLETE_EMBEDDING_MODELS = ["text-embedding-004", "embedding-001"];
 const DEFAULT_EMBEDDING_MODELS = ["gemini-embedding-001"];
+export const EMBEDDING_OUTPUT_DIMENSIONALITY = 768;
 const EMBEDDING_BATCH_SIZE = 50;
+
+interface EmbedContentRequestWithDimensionality extends EmbedContentRequest {
+  outputDimensionality?: number;
+}
+
+function isRateLimitError(message: string): boolean {
+  return /\b(429|quota|rate|resource_exhausted)\b/i.test(message);
+}
 
 function isTransientError(message: string): boolean {
   return /\b(429|500|502|503|504|quota|rate|temporarily|overloaded)\b/i.test(message);
+}
+
+function buildEmbeddingError(prefix: string, rawError: string): ServiceError {
+  if (isRateLimitError(rawError)) {
+    return new ServiceError(
+      `${prefix}: limite temporário da cota gratuita da API do Gemini atingido (429). Aguarde cerca de 60 segundos e tente novamente — os vetores já sincronizados foram preservados.`,
+      429
+    );
+  }
+  return new ServiceError(`${prefix}: ${rawError}`, 502);
 }
 
 function sanitizeJsonMarkdown(rawResponseText: string): string {
@@ -117,9 +138,12 @@ export class GeminiService {
   }
 
   private resolveEmbeddingModels(preferredModel?: string): string[] {
-    if (!preferredModel) return DEFAULT_EMBEDDING_MODELS;
-    const rest = DEFAULT_EMBEDDING_MODELS.filter((m) => m !== preferredModel);
-    return [preferredModel, ...rest];
+    const cleaned = preferredModel?.trim();
+    if (!cleaned || OBSOLETE_EMBEDDING_MODELS.includes(cleaned)) {
+      return DEFAULT_EMBEDDING_MODELS;
+    }
+    const rest = DEFAULT_EMBEDDING_MODELS.filter((m) => m !== cleaned);
+    return [cleaned, ...rest];
   }
 
   async gerarEmbeddingTexto(
@@ -135,10 +159,12 @@ export class GeminiService {
     for (const targetModel of modelos) {
       try {
         const model = client.getGenerativeModel({ model: targetModel });
-        const result = await model.embedContent({
+        const requestPayload: EmbedContentRequestWithDimensionality = {
           content: { role: "user", parts: [{ text: texto }] },
           taskType,
-        });
+          outputDimensionality: EMBEDDING_OUTPUT_DIMENSIONALITY,
+        };
+        const result = await model.embedContent(requestPayload);
         const values = result.embedding?.values;
         if (!values || values.length === 0) {
           throw new Error("Vetor de embedding retornado vazio.");
@@ -146,13 +172,16 @@ export class GeminiService {
         return { vetor: values, modelUsed: targetModel };
       } catch (error: unknown) {
         ultimoErro = error instanceof Error ? error.message : String(error);
+        if (isRateLimitError(ultimoErro)) {
+          break;
+        }
         if (isTransientError(ultimoErro)) {
           await new Promise((resolve) => setTimeout(resolve, 1500));
         }
       }
     }
 
-    throw new Error(`Erro ao gerar embedding da consulta: ${ultimoErro}`);
+    throw buildEmbeddingError("Erro ao gerar embedding da consulta", ultimoErro);
   }
 
   async gerarEmbeddingsDocumentos(
@@ -161,7 +190,7 @@ export class GeminiService {
     preferredModel?: string
   ): Promise<{ vetores: number[][]; modelUsed: string }> {
     if (docs.length === 0) {
-      return { vetores: [], modelUsed: preferredModel || DEFAULT_EMBEDDING_MODELS[0] };
+      return { vetores: [], modelUsed: this.resolveEmbeddingModels(preferredModel)[0] };
     }
 
     const client = this.createClient(apiKey);
@@ -175,10 +204,11 @@ export class GeminiService {
 
         for (let i = 0; i < docs.length; i += EMBEDDING_BATCH_SIZE) {
           const chunk = docs.slice(i, i + EMBEDDING_BATCH_SIZE);
-          const requests: EmbedContentRequest[] = chunk.map((d) => ({
+          const requests: EmbedContentRequestWithDimensionality[] = chunk.map((d) => ({
             content: { role: "user", parts: [{ text: d.conteudo }] },
             taskType: TaskType.RETRIEVAL_DOCUMENT,
             title: d.titulo,
+            outputDimensionality: EMBEDDING_OUTPUT_DIMENSIONALITY,
           }));
 
           const res = await model.batchEmbedContents({ requests });
@@ -196,13 +226,16 @@ export class GeminiService {
         return { vetores, modelUsed: targetModel };
       } catch (error: unknown) {
         ultimoErro = error instanceof Error ? error.message : String(error);
+        if (isRateLimitError(ultimoErro)) {
+          break;
+        }
         if (isTransientError(ultimoErro)) {
           await new Promise((resolve) => setTimeout(resolve, 1500));
         }
       }
     }
 
-    throw new Error(`Erro ao vetorizar documentos do banco: ${ultimoErro}`);
+    throw buildEmbeddingError("Erro ao vetorizar documentos do banco", ultimoErro);
   }
 
   async gerarRespostaRag(

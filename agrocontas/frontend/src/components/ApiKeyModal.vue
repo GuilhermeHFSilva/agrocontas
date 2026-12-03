@@ -178,8 +178,12 @@ async function handleSyncEmbeddingsBatch() {
       statusMessage.value = `Todos os ${res.totalDocumentos} documento(s) da base estão vetorizados (${res.modeloEmbedding})!`;
     }
   } catch (err: any) {
+    const msg = err?.message || "Erro ao sincronizar embeddings.";
+    if (/\b(429|quota|rate|limite temporário)\b/i.test(msg)) {
+      startCooldown(60);
+    }
     statusType.value = "danger";
-    statusMessage.value = err?.message || "Erro ao sincronizar embeddings.";
+    statusMessage.value = msg;
   } finally {
     syncingEmbeddings.value = false;
   }

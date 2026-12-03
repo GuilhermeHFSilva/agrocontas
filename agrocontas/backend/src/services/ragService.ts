@@ -60,6 +60,7 @@ export async function consultarRag(
 
   let fontes: RagFonteRecuperada[];
   let documentosReindexados: number | undefined;
+  let documentosPendentes: number | undefined;
   let modeloEmbedding: string | undefined;
 
   if (modo === "simples") {
@@ -68,6 +69,7 @@ export async function consultarRag(
     const semantica = await buscarRagSemantico(db, pergunta, documentos, topK, input.apiKey);
     fontes = semantica.fontes;
     documentosReindexados = semantica.documentosReindexados;
+    documentosPendentes = semantica.documentosPendentes;
     modeloEmbedding = semantica.modeloEmbedding;
   }
 
@@ -82,6 +84,7 @@ export async function consultarRag(
     resumoBanco: resumo,
     totalDocumentosBase: documentos.length,
     documentosReindexados,
+    documentosPendentes,
     modeloGeracao: geracao.modelUsed,
     modeloEmbedding,
     tempoMs: Date.now() - inicio,
