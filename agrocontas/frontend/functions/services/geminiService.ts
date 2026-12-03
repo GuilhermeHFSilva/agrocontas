@@ -9,16 +9,16 @@ import { NfeExtracao } from "../../src/types/nfe";
 import { arrayBufferToBase64 } from "../utils/binaryConverter";
 import { ServiceError } from "../utils/serviceError";
 
-const DEFAULT_MODEL = "gemini-4-hydrogen";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_MODEL_ROTATION = [
-  "gemini-4-hydrogen",
-  "gemini-3.8-flash",
-  "gemini-3.6-flash",
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
-  "gemini-3-flash-preview",
   "gemini-2.5-flash-lite",
+  "gemini-3.6-flash",
+  "gemini-3.8-flash",
   "gemini-2.5-flash",
+  "gemini-3-flash-preview",
+  "gemini-4-hydrogen",
 ];
 const OBSOLETE_MODELS = ["gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.0-pro"];
 const OBSOLETE_EMBEDDING_MODELS = ["text-embedding-004", "embedding-001"];

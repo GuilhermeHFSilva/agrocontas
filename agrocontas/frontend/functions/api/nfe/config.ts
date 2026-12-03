@@ -6,6 +6,6 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
   return jsonSuccess({
     hasServerKey: Boolean(env.GEMINI_API_KEY),
-    defaultModel: env.GEMINI_MODEL || "gemini-4-hydrogen",
+    defaultModel: env.GEMINI_MODEL || "gemini-3.5-flash-lite",
   });
 };

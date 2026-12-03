@@ -22,7 +22,7 @@ Sistema administrativo-financeiro para produtores rurais familiares e gestores d
 ## Funcionalidades
 
 - **Extração de NF-e por IA**: envio do PDF, leitura semântica via Gemini e retorno de dados estruturados (emitente, faturado, itens, impostos, parcelas), com visualização formatada e JSON bruto.
-- **Resiliência na IA**: rodízio entre modelos Gemini (`gemini-4-hydrogen` → `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-3-flash-preview` → `gemini-2.5-flash-lite` → `gemini-2.5-flash`) com retentativa automática em caso de falha.
+- **Resiliência na IA**: rodízio entre modelos Gemini por ordem de maior disponibilidade e velocidade (`gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-2.5-flash-lite` → `gemini-3.6-flash` → `gemini-3.8-flash` → `gemini-2.5-flash` → `gemini-3-flash-preview` → `gemini-4-hydrogen`) com retentativa automática em caso de falha.
 - **Conferência no banco**: após a extração, o sistema verifica se Fornecedor, Faturado e Despesa já existem e permite lançar o registro com um clique.
 - **Cadastros no padrão "Manter"**: listagem com filtros, DataGrid e ações *Consultar*, *Incluir Novo*, *Alterar* e *Desativar/Reativar*. Cadastros nunca são excluídos, apenas inativados.
 - **Contas com parcelamento**: título mestre de contas a pagar/receber com desdobramento em parcelas e controle de saldo.

@@ -11,17 +11,17 @@ import { uint8ArrayToBase64 } from "../utils/binaryConverter";
 import { AppError, getErrorMessage } from "../utils/errorHandler";
 
 export const DEFAULT_MODEL_ROTATION: string[] = [
-  "gemini-4-hydrogen",
-  "gemini-3.8-flash",
-  "gemini-3.6-flash",
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
-  "gemini-3-flash-preview",
   "gemini-2.5-flash-lite",
+  "gemini-3.6-flash",
+  "gemini-3.8-flash",
   "gemini-2.5-flash",
+  "gemini-3-flash-preview",
+  "gemini-4-hydrogen",
 ];
 
-const DEFAULT_FALLBACK_MODEL = "gemini-4-hydrogen";
+const DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite";
 const OBSOLETE_MODELS = ["gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.0-pro"];
 const OBSOLETE_EMBEDDING_MODELS = ["text-embedding-004", "embedding-001"];
 const DEFAULT_EMBEDDING_MODELS = ["gemini-embedding-001"];
